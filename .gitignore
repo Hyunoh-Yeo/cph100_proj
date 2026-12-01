@@ -11,3 +11,7 @@ __pycache__/
 out_trainB/
 out_test_trainB/
 checkpoints_trainB/
+out_seed*/
+out_trainB_seed*/
+checkpoints_seed*/
+checkpoints_trainB_seed*/

@@ -70,3 +70,38 @@ python src/eval_recalibration.py out_trainB/predictions.parquet phase2/recalibra
 ```
 
 The recalibration script uses the fixed timeliness definitions of `src/eval_phase1.py`, so median lead time is still capped at six hours here.
+
+## 3. Robustness across seeds
+
+Everything above uses one patient split and one model seed (seed 0). To check how much of it is luck, LightGBM, the GRU and the Challenge winner were retrained with seeds 1 to 4 in both directions. Each seed changes both the 70/15/15 split of the training hospital and the model initialization. `src/summarize_seeds.py` applies the same rule as Phase 1 (threshold tuned on the training hospital's validation split, applied unchanged) and reports the mean and standard deviation over the five seeds.
+
+| Direction | Model | Split | AUROC | Case sensitivity | Alerts per patient-day | Challenge utility |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| A to B | lgbm | A test | 0.817 ± 0.014 | 79.6% ± 4.4 | 5.00 ± 0.70 | 0.409 ± 0.021 |
+| A to B | lgbm | B | 0.776 ± 0.013 | 60.4% ± 4.5 | 2.85 ± 0.52 | 0.273 ± 0.020 |
+| A to B | gru | A test | 0.796 ± 0.008 | 80.1% ± 2.8 | 5.24 ± 0.51 | 0.368 ± 0.023 |
+| A to B | gru | B | 0.769 ± 0.008 | 69.8% ± 3.7 | 3.90 ± 0.50 | 0.210 ± 0.015 |
+| A to B | winner | A test | 0.809 ± 0.016 | 74.7% ± 5.7 | 4.51 ± 0.27 | 0.399 ± 0.029 |
+| A to B | winner | B | 0.803 ± 0.003 | 64.5% ± 4.0 | 2.88 ± 0.37 | 0.320 ± 0.005 |
+| B to A | lgbm | B test | 0.864 ± 0.011 | 80.3% ± 3.4 | 2.99 ± 0.29 | 0.399 ± 0.035 |
+| B to A | lgbm | A | 0.767 ± 0.003 | 81.3% ± 3.0 | 7.03 ± 1.00 | 0.309 ± 0.015 |
+| B to A | gru | B test | 0.835 ± 0.007 | 72.1% ± 5.0 | 2.60 ± 0.21 | 0.332 ± 0.020 |
+| B to A | gru | A | 0.709 ± 0.010 | 78.3% ± 1.2 | 8.21 ± 0.42 | 0.208 ± 0.014 |
+| B to A | winner | B test | 0.850 ± 0.007 | 75.7% ± 3.5 | 2.89 ± 0.34 | 0.379 ± 0.028 |
+| B to A | winner | A | 0.756 ± 0.005 | 82.3% ± 5.7 | 8.20 ± 1.79 | 0.284 ± 0.031 |
+
+(all with full features)
+
+The main finding holds in every seed. Within each seed, moving from A to B lowers alerts per patient-day by 2.1 ± 0.3 for LightGBM, 1.3 ± 0.4 for the GRU and 1.6 ± 0.3 for the winner, and lowers case sensitivity by 19 ± 4, 10 ± 2 and 10 ± 2 points. Moving from B to A raises alerts per patient-day by 4.0 ± 0.8, 5.6 ± 0.5 and 5.3 ± 1.5, while sensitivity stays about the same or rises.
+
+One Phase 1 observation does not hold up. With seed 0, LightGBM without measurement-pattern features transferred to B with a higher AUROC than with them (0.792 against 0.760). Across the five seeds the difference in B AUROC ranges from -0.023 to +0.032 with a mean of +0.004, so it was largely split-to-split noise. Dropping these features does not consistently improve transfer for any model in either direction.
+
+Per-seed numbers are in [seeds/per_seed.csv](seeds/per_seed.csv), the mean and standard deviation in [seeds/summary.csv](seeds/summary.csv), and the within-seed change from the test split to the other hospital in [seeds/transfer_change.csv](seeds/transfer_change.csv).
+
+```bash
+for seed in 1 2 3 4; do
+  python src/train.py --models lgbm gru winner --seed $seed
+  python src/train.py --models lgbm gru winner --seed $seed --train-hospital B
+done
+python src/summarize_seeds.py --seeds 0 1 2 3 4 --out phase2/seeds
+```

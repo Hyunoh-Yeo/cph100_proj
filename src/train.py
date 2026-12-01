@@ -4,6 +4,7 @@
     python src/train.py --models lgbm      # only some models; other models' results are kept
     python src/train.py --subset 3000      # quick test on 3,000 stays, writes to out_test/
     python src/train.py --train-hospital B # reverse direction: train on B, test on A (out_trainB/)
+    python src/train.py --seed 1           # another split and model seed (out_seed1/)
 
 Each model is trained twice:
     full        all features
@@ -59,14 +60,14 @@ def assign_splits(data, seed=SEED, train_hospital="A"):
     return data.patient_id.map(split).fillna(ext)
 
 
-def load_data(subset, train_hospital="A"):
+def load_data(subset, train_hospital="A", seed=SEED):
     data = pd.read_parquet("data/all.parquet")
     if subset:
         ids = pd.Series(data.patient_id.unique()).sample(subset, random_state=SEED)
         data = data[data.patient_id.isin(ids)].reset_index(drop=True)
     first_pos = data[data.SepsisLabel == 1].groupby("patient_id")["t"].min()
     data["onset_t"] = data.patient_id.map(first_pos + 6)  # label leads onset by 6h
-    data["split"] = assign_splits(data, train_hospital=train_hospital)
+    data["split"] = assign_splits(data, seed=seed, train_hospital=train_hospital)
     return data
 
 
@@ -94,8 +95,12 @@ def main():
     ap.add_argument("--models", nargs="+", default=AVAILABLE, choices=AVAILABLE)
     ap.add_argument("--subset", type=int, default=None)
     ap.add_argument("--train-hospital", choices=["A", "B"], default="A")
+    ap.add_argument("--seed", type=int, default=SEED,
+                    help="changes the patient split and model initialization; non-zero seeds "
+                         "write to <out>_seed<n>/")
     args = ap.parse_args()
-    suffix = "" if args.train_hospital == "A" else "_trainB"
+    suffix = ("" if args.train_hospital == "A" else "_trainB") + \
+        ("" if args.seed == SEED else f"_seed{args.seed}")
     out_dir = ("out" if args.subset is None else "out_test") + suffix
     ckpt_dir = ("checkpoints" + suffix if args.subset is None
                 else os.path.join(out_dir, "checkpoints"))
@@ -105,7 +110,7 @@ def main():
     os.makedirs(ckpt_dir, exist_ok=True)
 
     t0 = time.time()
-    data = load_data(args.subset, args.train_hospital)
+    data = load_data(args.subset, args.train_hospital, args.seed)
     print(data.groupby("split").patient_id.nunique().to_string())
     X_df, groups = build_features(data)
     y = data.SepsisLabel.to_numpy()
@@ -136,7 +141,7 @@ def main():
         for variant, cols in model_variants.items():
             print(f"\n{model_name} / {variant} ({len(cols)} features)")
             X = model_X[cols].to_numpy()
-            model = Model(seed=SEED).fit(X, y_fit, stay, rows[tr_name], rows[va_name])
+            model = Model(seed=args.seed).fit(X, y_fit, stay, rows[tr_name], rows[va_name])
             model.save(os.path.join(ckpt_dir, f"{model_name}_{variant}{Model.file_ext}"))
             if hasattr(model, "feature_importance"):
                 pd.Series(model.feature_importance(), index=cols).sort_values(ascending=False) \

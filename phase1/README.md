@@ -48,6 +48,8 @@ Widening the window is not enough on its own. Counting the first alert in the 24
 
 The share of septic patients with an alert active at onset moves with the transfer direction in the same way as case sensitivity. The sustained warning is often at or near the 24-hour cap for the tree-based models, which means that for many detected patients the alert was already on continuously a full day before onset. Those alerts flag patients who look persistently high-risk rather than the hours when they start to deteriorate, so a long lead time here should not be read as precise early detection. The GRU's warnings start closer to onset (9 to 16 hours). Both columns are in `alert_active_at_onset` and `median_sustained_lead_hours` of the results files.
 
+> Seed check (see [phase2/README.md](../phase2/README.md#3-robustness-across-seeds)): the transfer pattern in both directions holds across five seeds, but the advantage of dropping measurement-pattern features seen here for LightGBM from A to B does not. Its B AUROC difference ranges from -0.023 to +0.032 across seeds.
+
 ## Reverse direction: train on B, test on A
 
 To check whether this is specific to moving from A to B, every model was also trained and tuned on hospital B (70/15/15 split, seed 0) and applied unchanged to all of hospital A.
