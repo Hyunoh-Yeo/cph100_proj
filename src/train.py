@@ -120,13 +120,23 @@ def main():
         "no_pattern": [c for c in X_df.columns if c not in groups["pattern"]],
     }
 
+    utility_gain = (u_pos - u_neg).astype(np.float32)
     probs, metrics = {}, []
     for model_name in args.models:
         Model = get_model(model_name)
-        for variant, cols in variants.items():
+        model_X, model_variants = X_df, variants
+        if hasattr(Model, "build_features"):  # model brings its own features
+            model_X, model_groups = Model.build_features(data)
+            model_variants = {
+                "full": list(model_X.columns),
+                "no_pattern": [c for c in model_X.columns if c not in model_groups["pattern"]],
+            }
+            print(f"{model_name}: {model_X.shape[1]} own features ({time.time() - t0:.0f}s)")
+        y_fit = utility_gain if getattr(Model, "target", "label") == "utility" else y
+        for variant, cols in model_variants.items():
             print(f"\n{model_name} / {variant} ({len(cols)} features)")
-            X = X_df[cols].to_numpy()
-            model = Model(seed=SEED).fit(X, y, stay, rows[tr_name], rows[va_name])
+            X = model_X[cols].to_numpy()
+            model = Model(seed=SEED).fit(X, y_fit, stay, rows[tr_name], rows[va_name])
             model.save(os.path.join(ckpt_dir, f"{model_name}_{variant}{Model.file_ext}"))
             if hasattr(model, "feature_importance"):
                 pd.Series(model.feature_importance(), index=cols).sort_values(ascending=False) \

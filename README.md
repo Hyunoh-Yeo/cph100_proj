@@ -37,7 +37,7 @@ python src/train.py          # trains every model in src/models and writes out/ 
 
 `python src/train.py --train-hospital B` runs the reverse direction, training and tuning on hospital B and testing on all of hospital A, and writes to `out_trainB/` and `checkpoints_trainB/`. `python src/train.py --models lgbm` trains only the listed models and keeps the other models' columns and metrics already in `out/`. `python src/train.py --subset 3000` runs on a random subset of 3,000 stays and writes to `out_test/` instead, which is handy for checking changes quickly.
 
-If you created the environment before PyTorch was added, run `conda install -c conda-forge pytorch` inside `cph100`. Without PyTorch, `--models lgbm` still works.
+If you created the environment before PyTorch was added, run `conda install -c conda-forge pytorch` inside `cph100`. The Challenge winner reimplementation also needs iisignature, which has to be installed with `pip install --no-build-isolation iisignature` because it needs numpy at build time. Without PyTorch or iisignature, `--models lgbm` still works.
 
 ### 4. Expected results
 
@@ -53,6 +53,10 @@ With the default seed (0) the full run should print numbers close to these.
 | gru | full | B | 0.773 | 0.063 | 0.214 |
 | gru | no_pattern | A_test | 0.754 | 0.077 | 0.304 |
 | gru | no_pattern | B | 0.760 | 0.059 | 0.178 |
+| winner | full | A_test | 0.793 | 0.107 | 0.376 |
+| winner | full | B | 0.802 | 0.081 | 0.316 |
+| winner | no_pattern | A_test | 0.779 | 0.101 | 0.367 |
+| winner | no_pattern | B | 0.796 | 0.079 | 0.282 |
 
 Small differences can come from LightGBM or PyTorch version and thread count. The GRU numbers move more between runs than the LightGBM ones.
 
@@ -68,6 +72,12 @@ Small differences can come from LightGBM or PyTorch version and thread count. Th
 
 * `lgbm.py` (`LGBMModel`) treats every patient-hour as an independent row and early-stops on A validation AUROC.
 * `gru.py` (`GRUModel`) is a one-layer unidirectional GRU (hidden size 64) that reads each stay hour by hour and outputs a probability at every hour, so it also only uses past hours. Inputs are standardized with hospital A train statistics and missing values are set to the train mean. It uses Adam (lr 1e-3, 64 stays per batch) with early stopping on A validation AUROC (patience 3).
+
+* `winner.py` (`WinnerModel`) reimplements the PhysioNet 2019 Challenge winning entry (Morrill et al., team "Can I get your signature?") from the authors' released code (https://github.com/jambo6/sepsis_competition_physionet_2019). It builds its own features (8h lab measurement counts, forward-filled values, shock index, partial SOFA, BUN/creatinine, 7h moments and 6h max/min of vitals, and depth-3 log-signatures of lead-lag paths of BUN/CR, partial SOFA, MAP, HR and SBP over 7h) and trains a LightGBM regressor on the per-hour utility gain of predicting sepsis, as the authors did. Log-signatures are computed with iisignature because the original library (signatory for PyTorch 1.4) does not install on current systems, and the authors' tuned LightGBM parameters are not in their repository, so standard parameters are used. Its output is a predicted utility gain passed through a logistic function, which keeps rankings and threshold sweeps unchanged but is not a calibrated probability. Its `no_pattern` variant drops the measurement counts.
+
+* `lgbm_w5`, `lgbm_w10` and `lgbm_w20` are cost-sensitive versions of `LGBMModel` that weight sepsis hours 5, 10 or 20 times more than other hours (registered in `src/models/__init__.py`).
+
+Label-free threshold recalibration at the external hospital and the cost-sensitive comparison are described in [phase2/README.md](phase2/README.md).
 
 To add a model, write a class with the same interface in a new file under `src/models/` and register it in `src/models/__init__.py`.
 

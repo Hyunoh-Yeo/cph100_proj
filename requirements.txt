@@ -7,3 +7,4 @@ matplotlib>=3.8
 torch>=2.2
 jupyter
 ipykernel
+iisignature  # build with: pip install --no-build-isolation iisignature

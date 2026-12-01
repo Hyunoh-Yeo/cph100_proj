@@ -13,3 +13,5 @@ dependencies:
   - jupyter
   - ipykernel
   - pip
+  # iisignature needs numpy at build time, so install it after creating the env:
+  #   pip install --no-build-isolation iisignature

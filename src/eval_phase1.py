@@ -8,6 +8,8 @@ import pandas as pd
 
 from utility import best_threshold, normalized_utility, utility_components
 
+EARLY_WINDOW = 24  # longest sustained warning before onset that is counted, in hours
+
 
 def sweep_split(data, column, thresholds, selected):
     probability = data[column].to_numpy()
@@ -22,6 +24,20 @@ def sweep_split(data, column, thresholds, selected):
     n_cases = len(np.unique(stay[septic]))
     n_uncensored = n_cases - first_hour_positive.sum()
     utility = utility_components(hour, onset)
+    # Sustained warning before onset. For each septic stay not positive at the first hour,
+    # look at the last observed hour at or before onset. If an alert is active there, the
+    # sustained lead time is how many hours that alert had been firing without a break
+    # (capped at EARLY_WINDOW). A single stray alert earlier in the stay does not count.
+    onset_by_stay = np.full(len(ids), np.nan)
+    onset_by_stay[stay] = onset
+    eligible = np.isfinite(onset_by_stay) & ~first_hour_positive
+    window_rows = septic & (lead >= 0) & (lead <= EARLY_WINDOW) & eligible[stay]
+    last_hour = np.full(len(ids), -1.0)
+    np.maximum.at(last_hour, stay[window_rows], hour[window_rows])
+    first_hour = np.full(len(ids), np.inf)
+    np.minimum.at(first_hour, stay[window_rows], hour[window_rows])
+    is_last = window_rows & (hour == last_hour[stay])
+    n_early_eligible = eligible.sum()
     for threshold in thresholds:
         fired = probability >= threshold
         timely = fired & useful
@@ -32,6 +48,13 @@ def sweep_split(data, column, thresholds, selected):
         first_rows = valid_timing & (hour == first[stay])
         n_fired = fired.sum()
         flagged = len(np.unique(stay[fired]))
+        active = np.zeros(len(ids), dtype=bool)
+        active[stay[is_last & fired]] = True
+        last_off = np.full(len(ids), -np.inf)
+        off = window_rows & ~fired
+        np.maximum.at(last_off, stay[off], hour[off])
+        run_start = np.where(np.isfinite(last_off), last_off + 1, first_hour)
+        sustained = onset_by_stay[active] - run_start[active]
         yield dict(
             threshold=threshold, selected_on_val=threshold == selected,
             stays=len(ids), septic_stays=n_cases, first_hour_positive_cases=first_hour_positive.sum(),
@@ -46,6 +69,8 @@ def sweep_split(data, column, thresholds, selected):
             flagged_stays_per_detected_case=flagged / detected.sum() if detected.any() else np.nan,
             median_lead_hours=np.median(lead[first_rows]) if first_rows.any() else np.nan,
             lead_time_sample_size=first_rows.sum(),
+            alert_active_at_onset=active.sum() / n_early_eligible if n_early_eligible else np.nan,
+            median_sustained_lead_hours=np.median(sustained) if active.any() else np.nan,
             challenge_utility=normalized_utility(fired, *utility),
         )
 
@@ -64,7 +89,7 @@ def split_roles(splits):
 def plot_curves(results, folder):
     panels = [("case_sensitivity", "Case sensitivity"),
               ("alert_ppv", "Alert PPV"),
-              ("median_lead_hours", "Median lead time (hours)")]
+              ("median_sustained_lead_hours", "Median sustained warning (hours)")]
     _, test_split, ext_split = split_roles(results.split.unique())
     for model, subset in results.groupby("prediction_column"):
         fig, axes = plt.subplots(1, 3, figsize=(12, 3.6), layout="constrained")
