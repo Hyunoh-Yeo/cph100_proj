@@ -3,14 +3,16 @@
     python src/train.py                    # all models (lgbm, gru)
     python src/train.py --models lgbm      # only some models; other models' results are kept
     python src/train.py --subset 3000      # quick test on 3,000 stays, writes to out_test/
+    python src/train.py --train-hospital B # reverse direction: train on B, test on A (out_trainB/)
 
 Each model is trained twice:
     full        all features
     no_pattern  without the measurement-pattern features (measured / hrs_since)
 
-Hospital A is split by patient 70/15/15 (seed 0). Hospital B is never used for training or
-tuning. The decision threshold is chosen to maximize utility on A_val and applied
-unchanged to A_test and B.
+The training hospital (A by default) is split by patient 70/15/15 (seed 0) into
+<H>_train, <H>_val and <H>_test. The other hospital is never used for training or tuning.
+The decision threshold is chosen to maximize utility on <H>_val and applied unchanged to
+<H>_test and the other hospital.
 
 Outputs
     out/predictions.parquet, .csv.gz   one row per patient-hour (A_val, A_test, B),
@@ -35,44 +37,53 @@ from models import AVAILABLE, get_model  # noqa: E402
 from utility import best_threshold, normalized_utility, utility_components  # noqa: E402
 
 SEED = 0
-SPLITS = ["A_val", "A_test", "B"]
+SPLITS = ["A_val", "A_test", "B"]  # default direction; see split_names()
+
+
+def split_names(train_hospital="A"):
+    """(train, val, test, external) split labels for a training hospital."""
+    other = "B" if train_hospital == "A" else "A"
+    h = train_hospital
+    return f"{h}_train", f"{h}_val", f"{h}_test", other
 KEYS = ["patient_id", "t"]
 
 
-def assign_splits(data, seed=SEED):
-    a_ids = np.random.default_rng(seed).permutation(
-        data.loc[data.hospital == "A", "patient_id"].unique())
-    n_tr, n_va = int(0.70 * len(a_ids)), int(0.15 * len(a_ids))
-    split = {p: "A_train" for p in a_ids[:n_tr]}
-    split.update({p: "A_val" for p in a_ids[n_tr:n_tr + n_va]})
-    split.update({p: "A_test" for p in a_ids[n_tr + n_va:]})
-    return data.patient_id.map(split).fillna("B")
+def assign_splits(data, seed=SEED, train_hospital="A"):
+    tr, va, te, ext = split_names(train_hospital)
+    ids = np.random.default_rng(seed).permutation(
+        data.loc[data.hospital == train_hospital, "patient_id"].unique())
+    n_tr, n_va = int(0.70 * len(ids)), int(0.15 * len(ids))
+    split = {p: tr for p in ids[:n_tr]}
+    split.update({p: va for p in ids[n_tr:n_tr + n_va]})
+    split.update({p: te for p in ids[n_tr + n_va:]})
+    return data.patient_id.map(split).fillna(ext)
 
 
-def load_data(subset):
+def load_data(subset, train_hospital="A"):
     data = pd.read_parquet("data/all.parquet")
     if subset:
         ids = pd.Series(data.patient_id.unique()).sample(subset, random_state=SEED)
         data = data[data.patient_id.isin(ids)].reset_index(drop=True)
     first_pos = data[data.SepsisLabel == 1].groupby("patient_id")["t"].min()
     data["onset_t"] = data.patient_id.map(first_pos + 6)  # label leads onset by 6h
-    data["split"] = assign_splits(data)
+    data["split"] = assign_splits(data, train_hospital=train_hospital)
     return data
 
 
-def evaluate(p_full, y, rows, u_pos, u_neg, best):
-    """p_full has one probability per row of the data (NaN for A_train)."""
-    k = rows["A_val"]
+def evaluate(p_full, y, rows, u_pos, u_neg, best, splits=SPLITS):
+    """p_full has one probability per row of the data (NaN for training rows).
+    splits = (val, test, external); the threshold is tuned on the first one."""
+    k = rows[splits[0]]
     thr, _ = best_threshold(p_full[k], u_pos[k], u_neg[k], best[k])
     out = []
-    for s in SPLITS:
+    for s in splits:
         k = rows[s]
         out.append({
             "split": s,
             "auroc": roc_auc_score(y[k], p_full[k]),
             "auprc": average_precision_score(y[k], p_full[k]),
-            "threshold_from_A_val": thr,
-            "utility_at_A_val_threshold": normalized_utility(p_full[k] >= thr, u_pos[k], u_neg[k], best[k]),
+            "threshold_from_val": thr,
+            "utility_at_val_threshold": normalized_utility(p_full[k] >= thr, u_pos[k], u_neg[k], best[k]),
             "utility_at_own_best_threshold": best_threshold(p_full[k], u_pos[k], u_neg[k], best[k])[1],
         })
     return out
@@ -82,20 +93,25 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", nargs="+", default=AVAILABLE, choices=AVAILABLE)
     ap.add_argument("--subset", type=int, default=None)
+    ap.add_argument("--train-hospital", choices=["A", "B"], default="A")
     args = ap.parse_args()
-    out_dir = "out" if args.subset is None else "out_test"
-    ckpt_dir = "checkpoints" if args.subset is None else os.path.join(out_dir, "checkpoints")
+    suffix = "" if args.train_hospital == "A" else "_trainB"
+    out_dir = ("out" if args.subset is None else "out_test") + suffix
+    ckpt_dir = ("checkpoints" + suffix if args.subset is None
+                else os.path.join(out_dir, "checkpoints"))
+    tr_name, va_name, te_name, ext_name = split_names(args.train_hospital)
+    splits = [va_name, te_name, ext_name]
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(ckpt_dir, exist_ok=True)
 
     t0 = time.time()
-    data = load_data(args.subset)
+    data = load_data(args.subset, args.train_hospital)
     print(data.groupby("split").patient_id.nunique().to_string())
     X_df, groups = build_features(data)
     y = data.SepsisLabel.to_numpy()
     stay = data.patient_id.factorize()[0]
-    rows = {s: (data.split == s).to_numpy() for s in ["A_train"] + SPLITS}
-    eval_rows = ~rows["A_train"]
+    rows = {s: (data.split == s).to_numpy() for s in [tr_name] + splits}
+    eval_rows = ~rows[tr_name]
     u_pos, u_neg, best = utility_components(data.t, data.onset_t)
     print(f"{X_df.shape[1]} features ({time.time() - t0:.0f}s)")
 
@@ -110,7 +126,7 @@ def main():
         for variant, cols in variants.items():
             print(f"\n{model_name} / {variant} ({len(cols)} features)")
             X = X_df[cols].to_numpy()
-            model = Model(seed=SEED).fit(X, y, stay, rows["A_train"], rows["A_val"])
+            model = Model(seed=SEED).fit(X, y, stay, rows[tr_name], rows[va_name])
             model.save(os.path.join(ckpt_dir, f"{model_name}_{variant}{Model.file_ext}"))
             if hasattr(model, "feature_importance"):
                 pd.Series(model.feature_importance(), index=cols).sort_values(ascending=False) \
@@ -119,7 +135,7 @@ def main():
             p = np.full(len(data), np.nan)
             p[eval_rows] = model.predict(X, stay, eval_rows)
             probs[f"prob_{model_name}_{variant}"] = p
-            for r in evaluate(p, y, rows, u_pos, u_neg, best):
+            for r in evaluate(p, y, rows, u_pos, u_neg, best, splits):
                 metrics.append({"model": model_name, "variant": variant, **r})
             print(f"  done ({time.time() - t0:.0f}s)")
 
@@ -146,7 +162,7 @@ def main():
     pred.to_parquet(old_pred_path, index=False)
     pred.to_csv(f"{out_dir}/predictions.csv.gz", index=False)
 
-    show = table[["model", "variant", "split", "auroc", "auprc", "utility_at_A_val_threshold",
+    show = table[["model", "variant", "split", "auroc", "auprc", "utility_at_val_threshold",
                   "utility_at_own_best_threshold"]]
     print("\n" + show.to_string(index=False, float_format="%.3f"))
     print(f"\nwrote {len(pred)} prediction rows to {out_dir}/ ({time.time() - t0:.0f}s)")

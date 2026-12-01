@@ -35,7 +35,7 @@ python src/utility.py        # optional, checks our utility score against the of
 python src/train.py          # trains every model in src/models and writes out/ and checkpoints/ (a few min on CPU)
 ```
 
-`python src/train.py --models lgbm` trains only the listed models and keeps the other models' columns and metrics already in `out/`. `python src/train.py --subset 3000` runs on a random subset of 3,000 stays and writes to `out_test/` instead, which is handy for checking changes quickly.
+`python src/train.py --train-hospital B` runs the reverse direction, training and tuning on hospital B and testing on all of hospital A, and writes to `out_trainB/` and `checkpoints_trainB/`. `python src/train.py --models lgbm` trains only the listed models and keeps the other models' columns and metrics already in `out/`. `python src/train.py --subset 3000` runs on a random subset of 3,000 stays and writes to `out_test/` instead, which is handy for checking changes quickly.
 
 If you created the environment before PyTorch was added, run `conda install -c conda-forge pytorch` inside `cph100`. Without PyTorch, `--models lgbm` still works.
 
@@ -90,7 +90,7 @@ To add a model, write a class with the same interface in a new file under `src/m
 
 Lead time should be measured against `onset_t`, not the first positive label. Thresholds and alert policies should be tuned on `A_val` and reported on `A_test` and `B`.
 
-`metrics.csv` / `metrics.json` hold the numbers above for every model, variant and split, and `importance_lgbm_full.csv` / `importance_lgbm_no_pattern.csv` hold LightGBM gain importance. Saved models go to `checkpoints/<model>_<variant>.txt` (LightGBM) or `.pt` (GRU), which is gitignored.
+`metrics.csv` / `metrics.json` hold the numbers above for every model, variant and split, and `importance_lgbm_full.csv` / `importance_lgbm_no_pattern.csv` hold LightGBM gain importance. Saved models go to `checkpoints/<model>_<variant>.txt` (LightGBM) or `.pt` (GRU), which is gitignored. The reverse direction writes the same files to `out_trainB/` and `checkpoints_trainB/`, with splits named `B_val`, `B_test` and `A`.
 
 ## Notes
 
