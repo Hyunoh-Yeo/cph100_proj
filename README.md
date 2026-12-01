@@ -53,10 +53,10 @@ With the default seed (0) the full run should print numbers close to these.
 | gru | full | B | 0.773 | 0.063 | 0.214 |
 | gru | no_pattern | A_test | 0.754 | 0.077 | 0.304 |
 | gru | no_pattern | B | 0.760 | 0.059 | 0.178 |
-| winner | full | A_test | 0.793 | 0.107 | 0.376 |
-| winner | full | B | 0.802 | 0.081 | 0.316 |
-| winner | no_pattern | A_test | 0.779 | 0.101 | 0.367 |
-| winner | no_pattern | B | 0.796 | 0.079 | 0.282 |
+| winner | full | A_test | 0.795 | 0.101 | 0.383 |
+| winner | full | B | 0.801 | 0.079 | 0.317 |
+| winner | no_pattern | A_test | 0.782 | 0.106 | 0.379 |
+| winner | no_pattern | B | 0.797 | 0.079 | 0.296 |
 
 Small differences can come from LightGBM or PyTorch version and thread count. The GRU numbers move more between runs than the LightGBM ones.
 

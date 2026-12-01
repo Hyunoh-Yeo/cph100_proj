@@ -129,11 +129,12 @@ class WinnerModel:
             warnings.simplefilter("ignore", RuntimeWarning)
             for v in VITALS:
                 win = _window(ff[v].to_numpy(np.float64), t, 7)
-                n = np.sum(~np.isnan(win), axis=1)
-                frac = np.where(n - 1 > 0, 1.0 / (n - 1), np.nan)
-                centered = win - np.nanmean(win, axis=1, keepdims=True)
-                cols[f"{v}_moment2"] = (frac * np.nansum(centered ** 2, axis=1)).astype(np.float32)
-                cols[f"{v}_moment3"] = (frac * np.nansum(centered ** 3, axis=1)).astype(np.float32)
+                # 1/(n-1)-scaled 2nd and 3rd central moments; like the original torch code, the
+                # result is NaN whenever the 7h window has a missing value (start of a stay or
+                # before the first measurement)
+                centered = win - win.mean(axis=1, keepdims=True)
+                cols[f"{v}_moment2"] = ((centered ** 2).sum(axis=1) / 6).astype(np.float32)
+                cols[f"{v}_moment3"] = ((centered ** 3).sum(axis=1) / 6).astype(np.float32)
             for v in VITALS:
                 win = _window(ff[v].to_numpy(np.float64), t, 6)
                 bad = np.isnan(win).any(axis=1)   # torch max/min propagate NaN

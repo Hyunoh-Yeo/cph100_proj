@@ -1,6 +1,6 @@
 """Train, evaluate and export every model in src/models on the same split and features.
 
-    python src/train.py                    # all models (lgbm, gru)
+    python src/train.py                    # all models in models.AVAILABLE
     python src/train.py --models lgbm      # only some models; other models' results are kept
     python src/train.py --subset 3000      # quick test on 3,000 stays, writes to out_test/
     python src/train.py --train-hospital B # reverse direction: train on B, test on A (out_trainB/)
@@ -10,7 +10,7 @@ Each model is trained twice:
     full        all features
     no_pattern  without the measurement-pattern features (measured / hrs_since)
 
-The training hospital (A by default) is split by patient 70/15/15 (seed 0) into
+The training hospital (A by default) is split by patient 70/15/15 (--seed, default 0) into
 <H>_train, <H>_val and <H>_test. The other hospital is never used for training or tuning.
 The decision threshold is chosen to maximize utility on <H>_val and applied unchanged to
 <H>_test and the other hospital.

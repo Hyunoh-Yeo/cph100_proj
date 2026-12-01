@@ -22,10 +22,10 @@ External stays are split in half (seed 0). One half is used only to pick the `ra
 | A to B | gru_full | B (eval half) | fixed | 70.9% | 3.07% | 4.18 | 0.207 |
 | A to B | gru_full | B (eval half) | rate_match | 79.1% | 2.50% | 5.98 | 0.129 |
 | A to B | gru_full | B (eval half) | oracle | 63.6% | 3.73% | 2.93 | 0.233 |
-| A to B | winner_full | A_test | fixed | 68.5% | 4.90% | 4.55 | 0.376 |
-| A to B | winner_full | B (eval half) | fixed | 62.6% | 4.27% | 2.64 | 0.306 |
-| A to B | winner_full | B (eval half) | rate_match | 78.7% | 3.06% | 4.74 | 0.243 |
-| A to B | winner_full | B (eval half) | oracle | 68.3% | 3.80% | 3.23 | 0.299 |
+| A to B | winner_full | A_test | fixed | 71.1% | 4.89% | 4.63 | 0.383 |
+| A to B | winner_full | B (eval half) | fixed | 62.5% | 4.25% | 2.64 | 0.304 |
+| A to B | winner_full | B (eval half) | rate_match | 77.4% | 2.98% | 4.84 | 0.229 |
+| A to B | winner_full | B (eval half) | oracle | 66.6% | 3.95% | 3.03 | 0.301 |
 | B to A | lgbm_full | B_test | fixed | 84.3% | 4.19% | 3.41 | 0.374 |
 | B to A | lgbm_full | A (eval half) | fixed | 85.7% | 3.11% | 8.82 | 0.277 |
 | B to A | lgbm_full | A (eval half) | rate_match | 65.5% | 4.37% | 3.84 | 0.282 |
@@ -34,14 +34,14 @@ External stays are split in half (seed 0). One half is used only to pick the `ra
 | B to A | gru_full | A (eval half) | fixed | 79.8% | 2.88% | 8.46 | 0.219 |
 | B to A | gru_full | A (eval half) | rate_match | 45.4% | 3.87% | 3.11 | 0.183 |
 | B to A | gru_full | A (eval half) | oracle | 71.0% | 3.12% | 6.53 | 0.224 |
-| B to A | winner_full | B_test | fixed | 76.4% | 3.91% | 3.02 | 0.341 |
-| B to A | winner_full | A (eval half) | fixed | 88.2% | 2.82% | 10.16 | 0.251 |
-| B to A | winner_full | A (eval half) | rate_match | 55.6% | 4.43% | 3.39 | 0.260 |
-| B to A | winner_full | A (eval half) | oracle | 71.0% | 3.66% | 5.51 | 0.283 |
+| B to A | winner_full | B_test | fixed | 72.9% | 3.87% | 3.00 | 0.331 |
+| B to A | winner_full | A (eval half) | fixed | 87.1% | 2.84% | 10.07 | 0.253 |
+| B to A | winner_full | A (eval half) | rate_match | 55.2% | 4.46% | 3.34 | 0.263 |
+| B to A | winner_full | A (eval half) | oracle | 71.5% | 3.55% | 5.89 | 0.284 |
 
 Matching the alert rate works as intended for alert volume. In both directions and for every model it brings alerts per patient-day back near the training hospital's level without any labels. What it cannot do is hold everything else fixed at the same time, because the two hospitals have different sepsis rates. Going to the lower-prevalence hospital B, keeping the alert budget recovers most of the lost sensitivity but lowers PPV. Going to the higher-prevalence hospital A, it removes the flood of alerts and raises PPV but misses more cases.
 
-The utility-optimal threshold at the new site sits between the two policies and moves differently by direction. From A to B it stays at a low alert volume (2.4 to 3.2 per patient-day), well below the rate-matched level, so by the Challenge's own weights accepting lower sensitivity is the preferred trade at a lower-prevalence site. From B to A it cuts the fixed threshold's alerts by roughly a quarter to a half, not all the way back to B's level. Which policy a hospital should use therefore depends on whether it wants to hold its alert budget, its sensitivity, or the utility weights constant, which is the question the weighted alert-burden score is meant to make explicit.
+The utility-optimal threshold at the new site sits between the two policies and moves differently by direction. From A to B it stays at a low alert volume (2.4 to 3.0 per patient-day), well below the rate-matched level, so by the Challenge's own weights accepting lower sensitivity is the preferred trade at a lower-prevalence site. From B to A it cuts the fixed threshold's alerts by roughly a quarter to a half, not all the way back to B's level. Which policy a hospital should use therefore depends on whether it wants to hold its alert budget, its sensitivity, or the utility weights constant, which is the question the weighted alert-burden score is meant to make explicit.
 
 All prediction columns, including the cost-sensitive models below, are in [recalibration_A_to_B.csv](recalibration_A_to_B.csv) and [recalibration_B_to_A.csv](recalibration_B_to_A.csv).
 
@@ -81,18 +81,18 @@ Everything above uses one patient split and one model seed (seed 0). To check ho
 | A to B | lgbm | B | 0.776 ± 0.013 | 60.4% ± 4.5 | 2.85 ± 0.52 | 0.273 ± 0.020 |
 | A to B | gru | A test | 0.796 ± 0.008 | 80.1% ± 2.8 | 5.24 ± 0.51 | 0.368 ± 0.023 |
 | A to B | gru | B | 0.769 ± 0.008 | 69.8% ± 3.7 | 3.90 ± 0.50 | 0.210 ± 0.015 |
-| A to B | winner | A test | 0.809 ± 0.016 | 74.7% ± 5.7 | 4.51 ± 0.27 | 0.399 ± 0.029 |
-| A to B | winner | B | 0.803 ± 0.003 | 64.5% ± 4.0 | 2.88 ± 0.37 | 0.320 ± 0.005 |
+| A to B | winner | A test | 0.809 ± 0.015 | 75.7% ± 4.7 | 4.63 ± 0.25 | 0.402 ± 0.026 |
+| A to B | winner | B | 0.803 ± 0.002 | 65.2% ± 4.2 | 2.90 ± 0.37 | 0.320 ± 0.008 |
 | B to A | lgbm | B test | 0.864 ± 0.011 | 80.3% ± 3.4 | 2.99 ± 0.29 | 0.399 ± 0.035 |
 | B to A | lgbm | A | 0.767 ± 0.003 | 81.3% ± 3.0 | 7.03 ± 1.00 | 0.309 ± 0.015 |
 | B to A | gru | B test | 0.835 ± 0.007 | 72.1% ± 5.0 | 2.60 ± 0.21 | 0.332 ± 0.020 |
 | B to A | gru | A | 0.709 ± 0.010 | 78.3% ± 1.2 | 8.21 ± 0.42 | 0.208 ± 0.014 |
-| B to A | winner | B test | 0.850 ± 0.007 | 75.7% ± 3.5 | 2.89 ± 0.34 | 0.379 ± 0.028 |
-| B to A | winner | A | 0.756 ± 0.005 | 82.3% ± 5.7 | 8.20 ± 1.79 | 0.284 ± 0.031 |
+| B to A | winner | B test | 0.851 ± 0.007 | 74.5% ± 5.2 | 2.70 ± 0.38 | 0.389 ± 0.035 |
+| B to A | winner | A | 0.758 ± 0.006 | 80.9% ± 5.6 | 7.81 ± 1.67 | 0.299 ± 0.033 |
 
 (all with full features)
 
-The main finding holds in every seed. Within each seed, moving from A to B lowers alerts per patient-day by 2.1 ± 0.3 for LightGBM, 1.3 ± 0.4 for the GRU and 1.6 ± 0.3 for the winner, and lowers case sensitivity by 19 ± 4, 10 ± 2 and 10 ± 2 points. Moving from B to A raises alerts per patient-day by 4.0 ± 0.8, 5.6 ± 0.5 and 5.3 ± 1.5, while sensitivity stays about the same or rises.
+The main finding holds in every seed. Within each seed, moving from A to B lowers alerts per patient-day by 2.1 ± 0.3 for LightGBM, 1.3 ± 0.4 for the GRU and 1.7 ± 0.3 for the winner, and lowers case sensitivity by 19 ± 4, 10 ± 2 and 11 ± 2 points. Moving from B to A raises alerts per patient-day by 4.0 ± 0.8, 5.6 ± 0.5 and 5.1 ± 1.4, while sensitivity stays about the same or rises.
 
 One Phase 1 observation does not hold up. With seed 0, LightGBM without measurement-pattern features transferred to B with a higher AUROC than with them (0.792 against 0.760). Across the five seeds the difference in B AUROC ranges from -0.023 to +0.032 with a mean of +0.004, so it was largely split-to-split noise. Dropping these features does not consistently improve transfer for any model in either direction.
 

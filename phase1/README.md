@@ -16,14 +16,14 @@ Each model's threshold is chosen to maximize Challenge utility on A validation a
 | GRU | Full | B | 0.0446 | 70.0% | 3.22% | 4.11 | 6 h | 0.214 |
 | GRU | No measurement-pattern features | A test | 0.0448 | 73.3% | 4.23% | 5.21 | 6 h | 0.304 |
 | GRU | No measurement-pattern features | B | 0.0448 | 73.5% | 2.90% | 4.63 | 6 h | 0.178 |
-| Challenge winner | Full | A test | | 68.5% | 4.90% | 4.55 | 6 h | 0.376 |
-| Challenge winner | Full | B | | 61.4% | 4.60% | 2.60 | 6 h | 0.316 |
-| Challenge winner | No measurement counts | A test | | 71.4% | 4.62% | 4.99 | 6 h | 0.367 |
-| Challenge winner | No measurement counts | B | | 72.0% | 3.46% | 4.12 | 6 h | 0.282 |
+| Challenge winner | Full | A test | | 71.1% | 4.89% | 4.63 | 6 h | 0.383 |
+| Challenge winner | Full | B | | 61.6% | 4.61% | 2.60 | 6 h | 0.317 |
+| Challenge winner | No measurement counts | A test | | 72.5% | 4.70% | 4.98 | 6 h | 0.379 |
+| Challenge winner | No measurement counts | B | | 71.8% | 3.64% | 3.87 | 6 h | 0.296 |
 
 For LightGBM with all features, moving from A test to B cut alert volume by about 43% (4.42 to 2.52 per patient-day) and timely case detection by 19 percentage points. In the tradeoff plots the A test and B sensitivity curves nearly overlap at low alert volume, so most of that drop comes from the fixed threshold landing at a lower-volume point on B's curve rather than from worse ranking in B. The GRU models move much less along the curve, keeping sensitivity at 70 to 74% in B but with the lowest alert PPV. Challenge utility ranks LightGBM above GRU in B even though the GRU detects more cases there, which is exactly the kind of tradeoff a single score hides.
 
-The Challenge winner reimplementation (see the top-level README) is trained directly on the utility score and has the highest Challenge utility in B of any model (0.316). It still shows the same pattern at its A-validation threshold, with sensitivity falling from 68.5% in A test to 61.4% in B and alerts dropping from 4.55 to 2.60 per patient-day. Its threshold column is left blank because its output is a transformed utility gain, not a probability.
+The Challenge winner reimplementation (see the top-level README) is trained directly on the utility score and has the highest Challenge utility in B of any model (0.317). It still shows the same pattern at its A-validation threshold, with sensitivity falling from 71.1% in A test to 61.6% in B and alerts dropping from 4.63 to 2.60 per patient-day. Its threshold column is left blank because its output is a transformed utility gain, not a probability.
 
 Median lead time is 6 hours in every row because the timeliness window ends six hours before onset (see the definitions below), so it does not separate the models. A test contained 273 septic stays out of 3,051 and B contained 1,142 out of 20,000. Differences in prevalence and case mix can influence these comparisons.
 
@@ -37,14 +37,14 @@ Widening the window is not enough on its own. Counting the first alert in the 24
 | A to B | lgbm_full | B | 56.0% | 54.6% | 24 h |
 | A to B | gru_full | A_test | 77.3% | 67.9% | 15 h |
 | A to B | gru_full | B | 70.0% | 60.4% | 14 h |
-| A to B | winner_full | A_test | 68.5% | 62.2% | 24 h |
-| A to B | winner_full | B | 61.4% | 61.2% | 24 h |
+| A to B | winner_full | A_test | 71.1% | 64.3% | 24 h |
+| A to B | winner_full | B | 61.6% | 62.0% | 24 h |
 | B to A | lgbm_full | B_test | 84.3% | 73.6% | 23 h |
 | B to A | lgbm_full | A | 86.3% | 76.5% | 15 h |
 | B to A | gru_full | B_test | 78.6% | 70.0% | 9 h |
 | B to A | gru_full | A | 80.2% | 66.7% | 14 h |
-| B to A | winner_full | B_test | 76.4% | 76.4% | 15.5 h |
-| B to A | winner_full | A | 87.4% | 82.0% | 22 h |
+| B to A | winner_full | B_test | 72.9% | 72.7% | 18.5 h |
+| B to A | winner_full | A | 86.6% | 82.1% | 24 h |
 
 The share of septic patients with an alert active at onset moves with the transfer direction in the same way as case sensitivity. The sustained warning is often at or near the 24-hour cap for the tree-based models, which means that for many detected patients the alert was already on continuously a full day before onset. Those alerts flag patients who look persistently high-risk rather than the hours when they start to deteriorate, so a long lead time here should not be read as precise early detection. The GRU's warnings start closer to onset (9 to 16 hours). Both columns are in `alert_active_at_onset` and `median_sustained_lead_hours` of the results files.
 
@@ -64,14 +64,14 @@ To check whether this is specific to moving from A to B, every model was also tr
 | GRU | Full | A | 0.0292 | 80.2% | 2.89% | 8.48 | 0.219 |
 | GRU | No measurement-pattern features | B test | 0.0480 | 66.4% | 3.49% | 2.98 | 0.255 |
 | GRU | No measurement-pattern features | A | 0.0480 | 73.0% | 3.72% | 5.75 | 0.280 |
-| Challenge winner | Full | B test | | 76.4% | 3.91% | 3.02 | 0.341 |
-| Challenge winner | Full | A | | 87.4% | 2.80% | 10.12 | 0.244 |
-| Challenge winner | No measurement counts | B test | | 69.3% | 4.44% | 2.39 | 0.332 |
-| Challenge winner | No measurement counts | A | | 76.9% | 3.40% | 6.98 | 0.291 |
+| Challenge winner | Full | B test | | 72.9% | 3.87% | 3.00 | 0.331 |
+| Challenge winner | Full | A | | 86.6% | 2.82% | 10.05 | 0.247 |
+| Challenge winner | No measurement counts | B test | | 72.9% | 4.20% | 2.79 | 0.344 |
+| Challenge winner | No measurement counts | A | | 79.9% | 3.16% | 7.99 | 0.275 |
 
 The failure flips with the direction. A threshold tuned on A goes quiet in B (fewer alerts, more missed cases), while a threshold tuned on B gets loud in A, roughly 2.5 times as many alerts per patient-day for LightGBM with sensitivity about unchanged. In both directions the fixed threshold does not carry its operating point to the other hospital, and the direction decides whether the cost shows up as missed cases or as extra alerts. Hospital A has a higher sepsis rate than B (8.8% versus 5.7% of stays), which is consistent with A patients scoring higher overall.
 
-The Challenge winner shows the largest jump of all, from 3.02 alerts per patient-day in B test to 10.12 in A. Optimizing the training target for utility does not make the operating point transfer.
+The Challenge winner shows the largest jump of all, from 3.00 alerts per patient-day in B test to 10.05 in A. Optimizing the training target for utility does not make the operating point transfer.
 
 Removing measurement-pattern features does not help in this direction. LightGBM without them reaches AUROC 0.756 on A against 0.763 with them, so the gain seen when moving from A to B does not replicate from B to A. B test has only 140 septic stays out of 3,000, so the B test rows are noisier than the A test rows above.
 
