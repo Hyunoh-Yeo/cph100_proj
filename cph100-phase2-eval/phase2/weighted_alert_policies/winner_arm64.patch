@@ -1,0 +1,22 @@
+diff --git a/src/models/winner.py b/src/models/winner.py
+index 2339498..3242b65 100644
+--- a/src/models/winner.py
++++ b/src/models/winner.py
+@@ -35,7 +35,7 @@ from features import LABS, VITALS
+ STATIC = ["Age", "Gender", "Unit1", "Unit2", "HospAdmTime", "ICULOS"]
+ SIG_VARS = ["BUN/CR", "PartialSOFA", "MAP", "HR", "SBP"]
+ SIG_WINDOW, SIG_DEPTH = 7, 3
+-_SIG_PREP = iisignature.prepare(2, SIG_DEPTH)
++_SIG_PREP = iisignature.prepare(2, SIG_DEPTH, "O")
+ 
+ DEFAULT_PARAMS = dict(
+     objective="regression", learning_rate=0.05, num_leaves=63, min_data_in_leaf=200,
+@@ -83,7 +83,7 @@ def leadlag_logsig(win):
+     rep = np.repeat(x, 2, axis=1)                       # x0 x0 x1 x1 ... x6 x6
+     path = np.stack([rep[:, 1:], rep[:, :-1]], axis=2)  # (lead, lag), length 2w-1
+     for i in range(0, len(path), 200_000):
+-        out[np.flatnonzero(ok)[i:i + 200_000]] = iisignature.logsig(path[i:i + 200_000], _SIG_PREP)
++        out[np.flatnonzero(ok)[i:i + 200_000]] = iisignature.logsig(path[i:i + 200_000], _SIG_PREP, "O")
+     return out
+ 
+ 
