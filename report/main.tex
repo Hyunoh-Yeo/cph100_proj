@@ -1,0 +1,227 @@
+\documentclass[pmlr,twocolumn,10pt]{jmlr}
+
+% ML4H / CHIL (PMLR) layout, used here for the CPH C100 final report.
+\mlhtrack{proceedings}
+\jmlrproceedings{}{CPH C100 Final Project, Fall 2026}
+\jmlrworkshop{CPH C100: Foundations of Computational Precision Health, UC Berkeley}
+
+\usepackage{booktabs}
+\usepackage{multirow}
+\urlstyle{same}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{8pt plus 2pt minus 2pt}
+
+\title[Cross-Hospital Transfer of Sepsis Alert Policies]{Cross-Hospital Transfer of Sepsis Alert Policies:\\Alert Burden and Timely Detection}
+
+\author{%
+ \Name{Rajan Tavathia} \and \Name{Hyunoh Yeo}\\
+ \addr College of Computing, Data Science, and Society, University of California, Berkeley
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+A deployed sepsis early warning model is a policy made of a score, a threshold, and an alert rule, and that policy decides how many alerts clinicians receive. We studied what happens to such a policy when it is tuned at one hospital and applied unchanged at another. Using 40,336 ICU stays from the two hospital systems in the 2019 PhysioNet Challenge, we trained LightGBM, a gated recurrent unit (GRU), and a reimplementation of the Challenge-winning model at one hospital, selected thresholds on its validation split, and evaluated at the other hospital in both directions over five seeds. Moving from Hospital A to B, models fired 26\% to 43\% fewer alerts per patient-day and caught 10 to 19 percentage points fewer septic patients in the six hours before estimated onset. Moving from B to A, alert volume rose 2.4 to 3.2 times while timely sensitivity changed little. AUROC and the Challenge utility did not reveal which of these trade-offs a model made. An eight-hour cooldown at the same threshold removed about 80\% of alerts at the receiving hospital at a cost of 5 to 9 points of timely sensitivity and shorter warning. Under a weighted cost, suppression rules beat hourly thresholding, but the selected policies still changed their alert volume after transfer. Hospitals adopting an external sepsis alert should re-tune it locally and report alert volume and timely detection next to AUROC.
+\end{abstract}
+
+\begin{keywords}
+sepsis, early warning, alert fatigue, external validation, dataset shift, clinical decision support
+\end{keywords}
+
+\paragraph*{Data and Code Availability}
+We used the public PhysioNet/Computing in Cardiology Challenge 2019 training data \citep{reyna2019physionet,reyna2020early,goldberger2000physionet}, which contains de-identified hourly records from two US hospital systems. Our code and the scripts behind every table and figure are at \url{https://github.com/Hyunoh-Yeo/cph100_proj}.
+
+\paragraph*{Institutional Review Board (IRB)}
+This work uses only publicly released, de-identified data and did not require IRB review.
+
+\section{Introduction}
+\label{sec:intro}
+
+Sepsis is life-threatening organ dysfunction caused by a dysregulated response to infection \citep{singer2016sepsis3}, and earlier treatment is associated with better outcomes. Electronic health record vendors and academic groups have deployed models that score patients continuously and alert clinicians when the score crosses a threshold \citep{adams2022trews}. Each alert asks a clinician to stop and assess a patient, so the number of alerts is a direct cost. External evaluations of the Epic Sepsis Model found low positive predictive value and many alerts per true case \citep{wong2021external}, and a 2026 multicenter prospective evaluation of its updated version reported that clinicians would need to manage or silence roughly 21 to 35 alerts to catch one sepsis case within 12 hours \citep{wong2026multicenter}. Performance of the same model also varied across networked hospitals with different sepsis incidence \citep{lyons2023factors}.
+
+Most external validation studies of sepsis models report AUROC at the new site \citep{moor2023international,reyna2020early}. A hospital that buys or borrows a model, however, inherits a full alert policy, meaning the score, the threshold chosen at the developer's site, and a rule for when to fire and repeat alerts. A small drop in AUROC can hide a large change in how many alerts that policy fires and how many cases it catches in time.
+
+We asked the following research question. When a sepsis alert policy is tuned at one hospital and applied at another, how do alert volume, timely detection, and warning time change, and can suppressing repeat alerts improve that trade-off? We ran a controlled transfer experiment on public data in both directions between two hospital systems, with three model families and five seeds. We show that the transferred threshold shifts alert volume and timely sensitivity in a direction-dependent way that AUROC and the Challenge utility do not reveal, and that suppression rules, evaluated over 63 cost scenarios, cut alert burden without removing the transfer shift.
+
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Sepsis prediction benchmarks.} The 2019 PhysioNet Challenge released hourly ICU data from three hospital systems, two of them public, and scored entries with a utility function that rewards predictions from 12 hours before to 3 hours after onset and penalizes late and false predictions \citep{reyna2020early}. The best-scoring team combined hand-crafted clinical features with path signatures and gradient boosting \citep{morrill2019signature}. The organizers reported lower scores on a third hospital whose data were never released \citep{reyna2020early}, which points to the cross-site problem we study, but the Challenge reported a single utility number per team and did not examine alert volume.
+
+\paragraph{External validation and dataset shift.} \citet{moor2023international} trained deep models across four international ICU databases and reported average AUROC of about 0.85 internally and 0.76 externally, and \citet{finlayson2021dataset} describe how changes in practice, documentation, and patient mix degrade deployed models. Both focus on discrimination. \citet{lyons2023factors} linked variation in Epic Sepsis Model performance across nine hospitals to sepsis incidence.
+
+\paragraph{Alert burden.} \citet{wong2021external} reported that the Epic Sepsis Model alerted on 18\% of hospitalizations at a PPV of 12\%, and that the number of patients needed to evaluate per case rose from 8 to 109 when each new threshold crossing was counted as a separate alert. \citet{wong2026multicenter} found that an eight-hour silencing strategy substantially reduced burden for the updated model, while PPV stayed low. \citet{ancker2017alert} found that clinicians override more alerts when a patient generates many repeats, and suggested reducing within-patient repeats. Prompt clinician confirmation of a deployed sepsis alert has been associated with lower mortality \citep{adams2022trews}, so timeliness matters as much as burden.
+
+\paragraph{What is new here.} Prior studies either measure discrimination across sites on open data or measure alert burden for a single proprietary model in prospective use. We combine the two on open data. We move the entire policy (threshold and alert rule) across sites in both directions, compare several model families under identical splits, and report alert volume, timely sensitivity, and warning time at the receiving hospital. All results in Sections~\ref{sec:results} and \ref{sec:discussion} are our own unless cited.
+
+\section{Data and Methods}
+\label{sec:methods}
+
+\paragraph{Cohort.} We used the two public hospital systems in the Challenge training set, labeled A and B (Table~\ref{tab:cohort}). Each row is one hour of an ICU stay with up to 40 variables (vital signs, laboratory values, and demographics). The Challenge label turns positive six hours before the onset time $t_\text{sepsis}$ defined by Sepsis-3 criteria, so we estimate onset as the first positive hour plus six. Hospital A had higher sepsis prevalence and recorded several variables at very different rates from Hospital B. About 11\% of septic stays at A and 20\% at B are already positive in the first recorded hour, so their onset time is uncertain.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Cohort summary. Measurement rate is the share of stay-hours with a recorded value.}
+\label{tab:cohort}
+\begin{tabular}{lrr}
+\toprule
+ & Hospital A & Hospital B \\
+\midrule
+ICU stays & 20,336 & 20,000 \\
+Patient-days & 32,926 & 31,750 \\
+Septic stays & 1,790 (8.8\%) & 1,142 (5.7\%) \\
+Septic, positive at first hour & 11\% & 20\% \\
+DBP measured & 51.9\% & 86.1\% \\
+Base excess measured & 10.4\% & 0.2\% \\
+EtCO$_2$ measured & 0.0\% & 7.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Models.} We compared three model families that all output an hourly risk score.
+(1) \emph{LightGBM} \citep{ke2017lightgbm} on 124 causal features per hour, namely forward-filled values, indicators of whether each variable was measured and hours since its last measurement, one- and six-hour differences of vital signs, and static covariates. We trained with learning rate 0.05, 63 leaves, at least 200 rows per leaf, and early stopping on validation AUROC. Cost-sensitive variants up-weighted positive hours by 5, 10, or 20.
+(2) A one-layer unidirectional \emph{GRU} \citep{cho2014gru} with 64 hidden units over the same features, z-scored on the training split and clipped, trained with Adam and early stopping on validation AUROC.
+(3) A \emph{reimplementation of the Challenge-winning model} \citep{morrill2019signature}, rebuilt from the authors' public description and code. It adds eight-hour measurement counts, shock index, a partial SOFA score, BUN to creatinine ratio, rolling moments and extrema, and depth-3 log-signatures of lead-lag paths of six vital signs, and fits a gradient-boosted regressor to the per-hour utility gain, which we pass through a sigmoid. We checked our Challenge utility implementation against the official scoring script to within $10^{-9}$.
+
+\paragraph{Transfer protocol.} In each direction we split the training hospital's stays 70/15/15 into training, validation, and internal test sets, grouped by stay. All threshold and policy choices used only the validation split. We then applied the chosen policy without change to the internal test set and to every stay at the other hospital (the external test set). We ran both directions (A to B and B to A) with five seeds that change the split and model initialization.
+
+\paragraph{Alert rules.} We replayed six rules on the hourly scores, namely hourly alerting (an alert every hour the score is at or above the threshold), a four- or eight-hour cooldown after each alert, two or three consecutive hours above threshold, and two consecutive hours combined with an eight-hour cooldown.
+
+\paragraph{Outcomes.} An alert is \emph{timely} if it fires between six hours before estimated onset and onset. We report \emph{timely sensitivity}, the share of septic stays with at least one timely alert; \emph{alerts per ICU patient-day}, computed from observed stay-hours; \emph{alert PPV}, the share of alerts that are timely; and \emph{warning time}, the earliest timely alert's lead before onset, capped at six hours. We also report AUROC over stay-hours and the official Challenge utility.
+
+\paragraph{Policy selection.} We used three selection rules. \emph{Utility-tuned} thresholds maximize Challenge utility on source validation over a grid of score quantiles (Section~\ref{sec:r1}). For the suppression comparison we fixed the hourly threshold with the lowest alert volume that reached at least 50\% timely sensitivity on source validation, and applied the same threshold with and without the cooldown (Section~\ref{sec:r3}). Finally, a \emph{weighted cost} per 100 patient-days counts 1 per false alert, $w_\text{miss}$ per missed case, up to $w_\text{lead}$ per detected case for warning shorter than six hours, and $w_\text{rep}$ per repeat alert within eight hours. The default is $(w_\text{miss}, w_\text{lead}, w_\text{rep}) = (50, 1, 0.5)$, chosen because 50 false alerts per caught case is above the 21 to 35 alerts per case reported for a deployed system \citep{wong2026multicenter}. We searched all models, rules, and thresholds on source validation, either among hourly rules only or among all six rules, and varied the weights over $w_\text{miss} \in \{1,5,10,20,50,100,200\}$, $w_\text{lead} \in \{0,1,2\}$, and $w_\text{rep} \in \{0, 0.5, 1\}$ for 63 scenarios. To measure the cost of transfer, we also report the lowest external cost any candidate policy could have reached (an oracle that sees external labels).
+
+\section{Results}
+\label{sec:results}
+
+\subsection{A transferred threshold does not keep its operating point}
+\label{sec:r1}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.8\textwidth,trim=0 42 0 0,clip]{figures/result1_transfer.pdf}
+\caption{Alert volume (left) and timely sensitivity (right) at the training hospital's held-out test split (open circles) and at the other hospital with the same utility-tuned threshold (filled circles). Mean $\pm$ SD over five seeds, full feature set.}
+\label{fig:transfer}
+\end{figure*}
+
+Figure~\ref{fig:transfer} shows the utility-tuned policies before and after transfer. From A to B, all three models fired fewer alerts and caught fewer septic patients on time. LightGBM went from 5.0 to 2.9 alerts per patient-day and from 80\% to 60\% timely sensitivity; the GRU went from 5.2 to 3.9 alerts and from 80\% to 70\%; the winner reimplementation went from 4.6 to 2.9 alerts and from 76\% to 65\%. Within each seed the drop in sensitivity was $19 \pm 4$, $10 \pm 2$, and $11 \pm 2$ points for the three models. From B to A, the change ran the other way for alert volume. Alerts rose from 3.0 to 7.0 (LightGBM), 2.6 to 8.2 (GRU), and 2.7 to 7.8 (winner), that is 2.4 to 3.2 times, while timely sensitivity stayed about the same or rose by up to 6 points. The direction of every change held in all five seeds.
+
+These shifts are much larger than the change in discrimination suggests. From A to B, AUROC fell only from 0.809 to 0.803 for the winner reimplementation and from 0.817 to 0.776 for LightGBM, yet both lost more than 10 points of timely sensitivity. From B to A, AUROC fell more (0.864 to 0.767 for LightGBM), but scores at A ran higher, so the same threshold produced far more alerts and kept sensitivity. The hospitals differ in prevalence and in how often key variables are recorded (Table~\ref{tab:cohort}), and scores shift with them.
+
+\subsection{A single score hides which trade-off a model makes}
+\label{sec:r2}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\caption{External results of utility-tuned policies at the receiving hospital. Mean $\pm$ SD over five seeds, full feature set. Bold marks the highest Challenge utility in each direction.}
+\label{tab:single}
+\begin{tabular}{llccccc}
+\toprule
+Direction & Model & AUROC & Utility & Timely sens. (\%) & Alert PPV (\%) & Alerts / pt-day \\
+\midrule
+\multirow{3}{*}{A to B} & Challenge winner (reimpl.) & 0.803 $\pm$ 0.002 & \textbf{0.320 $\pm$ 0.008} & 65.2 $\pm$ 4.2 & 4.4 $\pm$ 0.3 & 2.90 $\pm$ 0.37 \\
+ & LightGBM & 0.776 $\pm$ 0.013 & 0.273 $\pm$ 0.020 & 60.4 $\pm$ 4.5 & 4.2 $\pm$ 0.4 & 2.85 $\pm$ 0.52 \\
+ & GRU & 0.769 $\pm$ 0.008 & 0.210 $\pm$ 0.015 & 69.8 $\pm$ 3.7 & 3.3 $\pm$ 0.2 & 3.90 $\pm$ 0.50 \\
+\midrule
+\multirow{3}{*}{B to A} & Challenge winner (reimpl.) & 0.758 $\pm$ 0.006 & 0.299 $\pm$ 0.033 & 80.9 $\pm$ 5.6 & 3.4 $\pm$ 0.4 & 7.81 $\pm$ 1.67 \\
+ & LightGBM & 0.767 $\pm$ 0.003 & \textbf{0.309 $\pm$ 0.015} & 81.3 $\pm$ 3.0 & 3.6 $\pm$ 0.3 & 7.03 $\pm$ 1.00 \\
+ & GRU & 0.709 $\pm$ 0.010 & 0.208 $\pm$ 0.014 & 78.3 $\pm$ 1.2 & 2.9 $\pm$ 0.1 & 8.21 $\pm$ 0.42 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:single} lists the external results. From A to B, the winner reimplementation had the highest Challenge utility (0.32) and the GRU the lowest (0.21). The GRU nevertheless caught the most septic patients on time (70\% against 65\% and 60\%), and paid for it with more alerts (3.9 against 2.9 per patient-day). A hospital that ranked models by utility would pick the winner reimplementation and catch fewer cases, and one that ranked by sensitivity would pick the GRU and receive more alerts. Neither AUROC nor utility tells the reader which of these the model delivers. Alert PPV stayed between 2.9\% and 4.4\% for every model and direction, so about 23 to 35 alerts fired for each timely one.
+
+\subsection{An eight-hour cooldown cuts alert volume at a cost}
+\label{sec:r3}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Hourly alerting versus an eight-hour cooldown at the same LightGBM threshold. Mean over five seeds; arrows go from hourly to cooldown. Warning is the median warning time in hours.}
+\label{tab:cooldown}
+\setlength{\tabcolsep}{2pt}
+\footnotesize
+\begin{tabular}{llccc}
+\toprule
+Dir. & Test site & Alerts / pt-day & Sens. (\%) & Warning \\
+\midrule
+\multirow{2}{*}{A$\to$B} & A (internal) & 1.72 $\to$ 0.32 & 50.2 $\to$ 44.0 & 6 $\to$ 3 \\
+ & B (external) & 1.32 $\to$ 0.21 & 38.4 $\to$ 33.7 & 6 $\to$ 3 \\
+\midrule
+\multirow{2}{*}{B$\to$A} & B (internal) & 1.09 $\to$ 0.21 & 53.7 $\to$ 48.5 & 6 $\to$ 3 \\
+ & A (external) & 2.48 $\to$ 0.52 & 54.6 $\to$ 45.7 & 6 $\to$ 3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:cooldown} isolates the effect of suppression by holding the model and threshold fixed. At the receiving hospital the cooldown reduced alerts per patient-day by $84 \pm 1\%$ from A to B and $79 \pm 1\%$ from B to A. Timely sensitivity fell by $4.7 \pm 0.3$ and $8.9 \pm 1.2$ points. The median warning time among detected cases also fell from about six hours to three. When the score crosses the threshold more than six hours before onset, the resulting early alert starts the cooldown and silences alerts that would have fired inside the timely window. These thresholds are stricter than the utility-tuned ones in Section~\ref{sec:r1}, so hourly volumes are lower than in Figure~\ref{fig:transfer}.
+
+\subsection{Weighted policy selection}
+\label{sec:r4}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Policies selected on source validation under the default weighted cost $(50, 1, 0.5)$, evaluated at the internal and external test sets. Cost is per 100 patient-days at the external site; ``excess'' is the gap to the best policy an external oracle could pick.}
+\label{tab:weighted}
+\setlength{\tabcolsep}{2pt}
+\footnotesize
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{Sens. (\%) / alerts} & \multicolumn{2}{c}{External} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Dir. & Search & Internal & External & Cost & Excess \\
+\midrule
+\multirow{2}{*}{A$\to$B} & Hourly only & 18.3 / 0.27 & 9.3 / 0.12 & 178.9 & 3.9 \\
+ & All rules & 62.3 / 0.81 & 47.4 / 0.45 & 138.8 & 12.3 \\
+\midrule
+\multirow{2}{*}{B$\to$A} & Hourly only & 22.9 / 0.20 & 24.2 / 0.53 & 276.8 & 15.2 \\
+ & All rules & 70.0 / 0.51 & 68.0 / 1.29 & 213.7 & 20.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:weighted} shows the policies chosen by the weighted search. When only hourly rules were allowed, the cheapest choice at the default weights was a very high threshold that caught under a quarter of septic patients, because every extra hour above threshold adds a false alert. Allowing suppression changed the picture. From A to B the search picked cost-sensitive LightGBM (weight 5) with an eight-hour cooldown, and from B to A it picked LightGBM with two consecutive hours and an eight-hour cooldown. Both reached 62\% to 70\% sensitivity on the internal test set at 0.5 to 0.8 alerts per patient-day, with a median warning time of three hours. At the external hospital, the A-to-B policy lost 15 points of sensitivity and nearly halved its alerts, while the B-to-A policy kept its sensitivity but fired 2.5 times as many alerts. The same direction-dependent shift from Section~\ref{sec:r1} reappears.
+
+Across weight scenarios, allowing suppression lowered external cost in all 27 scenarios with $w_\text{miss} \ge 50$ in both directions. With $w_\text{miss} \le 20$ the result was mixed (suppression was cheaper in 21 of 36 scenarios per direction), and every selected policy caught fewer than 45\% of septic patients at the external site. Excluding stays that were positive at the first hour changed the selected models but not this pattern.
+
+\subsection{Additional analyses}
+\label{sec:r5}
+
+\paragraph{Cost-sensitive training.} Up-weighting positive hours by 5 to 20 left AUROC roughly unchanged, and the A-to-B drop of 19 to 22 points in timely sensitivity persisted at every weight (seed 0).
+
+\paragraph{Label-free recalibration.} We tested choosing the external threshold so that its alert rate matches the source validation alert rate, using one half of the external hospital without labels and evaluating on the other half. For LightGBM (seed 0), this raised A-to-B sensitivity from 57\% to 72\% but nearly doubled alerts (2.6 to 4.7 per patient-day), and lowered B-to-A alerts from 8.8 to 3.8 while sensitivity fell from 86\% to 66\%. A utility-maximizing threshold chosen with external labels stayed close to the fixed threshold from A to B (56\% sensitivity, 2.4 alerts) and landed between the two from B to A (79\%, 6.7 alerts). Matching alert rates restores volume but cannot say which volume the receiving hospital should accept.
+
+\paragraph{Feature ablation.} Removing the 68 measurement-pattern features changed external AUROC by $-0.044$ to $+0.038$ across models, directions, and seeds (mean $-0.003$), with no consistent benefit.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Main findings.} A threshold tuned at one hospital moved alert volume, and often timely detection, at the other hospital for all three model families, and the direction of the move depended on the training site. AUROC changes were a poor guide to these shifts, and the Challenge utility ranked the GRU last even though it caught the most cases. Suppressing repeat alerts removed about four of every five alerts, but it cost sensitivity and roughly halved warning time, and the best rule after a weighted search still changed its behavior across hospitals.
+
+\paragraph{Relation to prior work.} Our findings agree with external validations of a deployed proprietary model that report low PPV and many alerts per case \citep{wong2021external,wong2026multicenter}, and with performance tracking site incidence \citep{lyons2023factors}, although our alert definitions differ, so the numbers are not directly comparable. The large cooldown effect agrees with the eight-hour silencing result of \citet{wong2026multicenter} and with evidence that within-patient repeats drive overrides \citep{ancker2017alert}. Our added observations are that the transfer shift survives these mitigations and that a cooldown can silence alerts inside the window where they matter most.
+
+\paragraph{Implications.} A hospital adopting an external sepsis alert should not inherit the developer's threshold. It should re-tune the threshold and alert rule on local data, report alerts per patient-day and timely sensitivity alongside AUROC, and decide explicitly how many false alerts it will accept per caught case, since that weight, more than the choice of model, determined which policy won in our search.
+
+\paragraph{Limitations.} First, workload was simulated. We replayed alerts on retrospective data, so alerts per patient-day estimate potential interruptions; we did not observe clinician responses, alert fatigue, or patient outcomes. Second, onset was estimated from the Challenge labels, and timing is especially uncertain for stays labeled positive at the first recorded hour, which are about one in five septic stays at Hospital B. Third, we studied only two hospital systems from one dataset, and the weighted policy analysis used a single split per direction. Fourth, our winner model is a reimplementation from the published description and code, not the original submission. Finally, the cost weights are scenarios for comparison and do not represent the preferences of any real clinical team.
+
+\section{Conclusion}
+
+Sepsis alert thresholds tuned at one hospital produced different alert volumes and detection rates at another, in a direction that depended on the training site. An eight-hour cooldown removed most alerts but caught fewer cases on time and gave less warning. Before an alert policy is transferred, its alert burden and timely detection should be measured at the receiving hospital.
+
+\paragraph{Author contributions.} R.T. designed the alert metrics, the alert-rule simulation, and the weighted policy evaluation. H.Y. built the data pipeline and models (LightGBM, GRU, winner reimplementation, cost-sensitive variants), ran the bidirectional and multi-seed transfer experiments and the recalibration analysis, and made the figures. Both authors wrote the report.
+
+{\small
+\setlength{\bibsep}{2pt plus 1pt}
+\bibliography{ref}}
+
+\end{document}
